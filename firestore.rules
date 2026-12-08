@@ -1,0 +1,75 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isStaffOrAdmin() {
+      return isSignedIn() &&
+        request.auth.token.role in ['desk_staff', 'admin'];
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.role == 'admin';
+    }
+
+    function isOwner(ownerUid) {
+      return isSignedIn() && request.auth.uid == ownerUid;
+    }
+
+    // Reports: public read allowed ONLY for non-sensitive reports or redacted summaries;
+    // sensitive items (IDs, keys, electronics) restrict exact location/contact fields.
+    match /reports/{reportId} {
+      allow read: if isStaffOrAdmin() ||
+        isOwner(resource.data.ownerUid) ||
+        resource.data.isSensitiveLocation == false;
+
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.status == 'Open';
+
+      allow update: if isStaffOrAdmin() ||
+        (isOwner(resource.data.ownerUid) &&
+         request.resource.data.status == resource.data.status &&
+         request.resource.data.flaggedSuspicious == resource.data.flaggedSuspicious);
+
+      allow delete: if isAdmin();
+    }
+
+    // Matches & explainable comparisons: written by trusted server or staff/admin only.
+    match /matches/{matchId} {
+      allow read: if isSignedIn();
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Ownership verification claims: readable by claimant or staff/admin; never world-readable.
+    match /verifications/{claimId} {
+      allow read: if isStaffOrAdmin() || isOwner(resource.data.claimantUid);
+      allow create: if isSignedIn() &&
+        request.resource.data.claimantUid == request.auth.uid &&
+        request.resource.data.outcome == 'pending';
+      allow update, delete: if isStaffOrAdmin();
+    }
+
+    // One-time QR recovery tokens: strictly server/admin managed; never client-readable.
+    match /recoveryTokens/{tokenId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Notifications: recipient or staff/admin only.
+    match /notifications/{notificationId} {
+      allow read: if isStaffOrAdmin() || isOwner(resource.data.recipientUid);
+      allow update: if isOwner(resource.data.recipientUid) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if isStaffOrAdmin();
+    }
+
+    // Immutable admin audit log
+    match /auditLogs/{logId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false; // Server Admin SDK only
+    }
+  }
+}

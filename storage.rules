@@ -1,0 +1,25 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isStaffOrAdmin() {
+      return isSignedIn() &&
+        request.auth.token.role in ['desk_staff', 'admin'];
+    }
+
+    // Protected item images: require authentication, image MIME type, and <= 2 MB size.
+    match /item-images/{ownerUid}/{imageId} {
+      allow read: if isStaffOrAdmin() ||
+        (isSignedIn() && request.auth.uid == ownerUid);
+
+      allow write: if isSignedIn() &&
+        request.auth.uid == ownerUid &&
+        request.resource.size < 2 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+  }
+}

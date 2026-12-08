@@ -3,7 +3,7 @@ import test from "node:test";
 import { validateCSRF } from "@/lib/server/csrf";
 import { createSessionToken, verifySessionToken } from "@/lib/server/auth";
 import { reports, matches } from "@/lib/sample-data";
-import type { AuthUser, NextRequest } from "@/lib/types";
+import { NextRequest } from "next/server";
 
 function makeRequestOverride(
   method: string,
